@@ -1,0 +1,4 @@
+[submodule "data"]
+	path = data
+	url = https://github.com/RazvanTarnu/series-check-9d8708613224.git
+	branch = source

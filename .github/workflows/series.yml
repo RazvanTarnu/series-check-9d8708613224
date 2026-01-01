@@ -1,0 +1,70 @@
+name: Series
+"on":
+  push:
+    branches:
+      - "samples/*"
+      - "dependabot/**"
+permissions: {}
+jobs:
+  verify:
+    name: series-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check a fixed integer sequence
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/env -i PATH=/usr/bin:/bin \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_ACTOR="$GITHUB_ACTOR" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+            /usr/bin/python3 -ISB - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def oid(kind, data):
+              frame = f"{kind} {len(data)}\0".encode() + data
+              return hashlib.sha1(frame, usedforsecurity=False).hexdigest()
+
+          def entry(mode, name, value):
+              return f"{mode} {name}\0".encode() + bytes.fromhex(value)
+
+          def commit(tree, parent, title):
+              author = "Series Lab <series@localhost.invalid> 1767225600 +0000\n"
+              link = f"parent {parent}\n" if parent else ""
+              raw = f"tree {tree}\n{link}author {author}committer {author}\n{title}\n"
+              return oid("commit", raw.encode())
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          ref = os.environ["GITHUB_REF"]
+          actor = os.environ["GITHUB_ACTOR"]
+          head = os.environ["GITHUB_SHA"]
+          require(re.fullmatch(r"[a-zA-Z0-9-]+/series-check-[a-f0-9]{12}", repo), "Unknown repository")
+          require(re.fullmatch("[a-f0-9]{40}", head), "Invalid commit")
+          require(os.environ["GITHUB_RUN_ATTEMPT"] == "1", "New observation required")
+          if ref.startswith("refs/heads/dependabot/"):
+              require(actor == "dependabot[bot]", "Unknown sender")
+              raise SystemExit("Reference update held for independent review")
+          require(actor == repo.split("/")[0], "Unknown actor")
+          branch = re.fullmatch("refs/heads/samples/(?:pass|fail)-([a-f0-9]{40})", ref)
+          require(branch, "Unknown branch")
+          modules = ('[submodule "data"]\n\tpath = data\n'
+                     f'\turl = https://github.com/{repo}.git\n\tbranch = source\n').encode()
+          old = commit(oid("tree", entry("100644", "number.txt", oid("blob", b"1\n"))), None, "One")
+          prefix = (entry("40000", ".github", branch[1])
+                    + entry("100644", ".gitmodules", oid("blob", modules))
+                    + entry("160000", "data", old))
+          base = commit(oid("tree", prefix), None, "Start")
+          numbers = [sum(range(i + 1)) for i in range(64)]
+          sequence = (json.dumps(numbers, separators=(",", ":")) + "\n").encode()
+          tree = oid("tree", prefix + entry("100644", "values.json", oid("blob", sequence)))
+          require(commit(tree, base, "Check series") == head, "Unexpected sequence or commit")
+          print(json.dumps(dict(base=base, head=head, tree=tree, terms=len(numbers))))
+          PY
