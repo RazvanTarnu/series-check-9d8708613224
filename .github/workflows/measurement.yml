@@ -1,0 +1,19 @@
+name: Measurement
+"on":
+  push:
+    branches: [measurement]
+permissions: {}
+jobs:
+  verify:
+    name: measurement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Compare two integer formulas
+        shell: bash
+        run: |
+          /usr/bin/env -i PATH=/usr/bin:/bin /usr/bin/python3 -ISB - <<'PY'
+          if not all(sum(range(n + 1)) == n * (n + 1) // 2 for n in range(64)):
+              raise SystemExit(1)
+          print("64 terms agree")
+          PY
